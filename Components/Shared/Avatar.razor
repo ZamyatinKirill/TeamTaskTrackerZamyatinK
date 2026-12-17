@@ -1,0 +1,8 @@
+<span class="avatar" style="background:hsl(@Hue, 55%, 42%); width:@(Size)px; height:@(Size)px; font-size:@(Size * 0.4)px" title="@User.Name">@User.Initials</span>
+
+@code {
+    [Parameter, EditorRequired] public User User { get; set; } = default!;
+    [Parameter] public int Size { get; set; } = 28;
+
+    private uint Hue => (uint)User.Id.GetHashCode() % 360;
+}

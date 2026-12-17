@@ -1,0 +1,9 @@
+@inject NavigationManager Navigation
+
+@code {
+    // Показывается, когда неавторизованный пользователь открыл страницу с [Authorize].
+    protected override void OnInitialized()
+    {
+        Navigation.NavigateTo($"Account/Login?returnUrl={Uri.EscapeDataString(Navigation.Uri)}", forceLoad: true);
+    }
+}

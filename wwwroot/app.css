@@ -1,0 +1,147 @@
+html, body {
+    font-family: 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    background: #f4f6fa;
+    color: #1f2937;
+}
+
+h1:focus {
+    outline: none;
+}
+
+a {
+    color: #2563eb;
+}
+
+/* ---------- аватар ---------- */
+.avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: #fff;
+    font-weight: 600;
+    flex-shrink: 0;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.08);
+}
+
+.avatar-stack .avatar + .avatar {
+    margin-left: -8px;
+}
+
+/* ---------- карточки проектов ---------- */
+.project-card {
+    border: 0;
+    border-radius: .75rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .08);
+    transition: box-shadow .15s, transform .15s;
+}
+
+.project-card:hover {
+    box-shadow: 0 6px 16px rgba(15, 23, 42, .12);
+    transform: translateY(-2px);
+}
+
+/* ---------- канбан-доска ---------- */
+.board {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(240px, 1fr));
+    gap: 1rem;
+    overflow-x: auto;
+    padding-bottom: .5rem;
+}
+
+.board-column {
+    background: #e9edf5;
+    border-radius: .75rem;
+    padding: .75rem;
+    min-height: 200px;
+}
+
+.board-column-header {
+    font-weight: 600;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: .75rem;
+}
+
+.task-card {
+    border: 0;
+    border-left: 4px solid #94a3b8;
+    border-radius: .5rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .1);
+    cursor: pointer;
+    transition: box-shadow .15s;
+}
+
+.task-card:hover {
+    box-shadow: 0 4px 10px rgba(15, 23, 42, .15);
+}
+
+.task-card.prio-high { border-left-color: #dc2626; }
+.task-card.prio-medium { border-left-color: #f59e0b; }
+.task-card.prio-low { border-left-color: #0ea5e9; }
+.task-card.overdue { background: #fff5f5; }
+
+.task-title {
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.move-btn {
+    padding: 0 .45rem;
+    line-height: 1.5;
+}
+
+/* ---------- модальное окно задачи ---------- */
+.comment {
+    background: #f1f5f9;
+    border-radius: .5rem;
+    padding: .6rem .8rem;
+}
+
+.history-item {
+    font-size: .85rem;
+    border-left: 2px solid #cbd5e1;
+    padding-left: .6rem;
+    margin-bottom: .5rem;
+}
+
+.pre-wrap {
+    white-space: pre-wrap;
+}
+
+/* ---------- валидация и служебное ---------- */
+.valid.modified:not([type=checkbox]) {
+    outline: 1px solid #26b050;
+}
+
+.invalid {
+    outline: 1px solid #e50000;
+}
+
+.validation-message {
+    color: #e50000;
+}
+
+.blazor-error-boundary {
+    background: #b32121;
+    padding: 1rem 1rem 1rem 1rem;
+    color: white;
+}
+
+.blazor-error-boundary::after {
+    content: "Произошла ошибка."
+}
+
+/* ---------- Мои задачи ---------- */
+.stat-card {
+    border-width: 0 0 0 4px;
+    border-radius: .5rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .1);
+}
+
+.checkbox .form-check-input.darker-border-checkbox {
+    border-color: #6c757d;
+}

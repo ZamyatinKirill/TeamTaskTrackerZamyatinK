@@ -1,0 +1,319 @@
+@page "/project/{ProjectId:guid}"
+@attribute [Authorize]
+@implements IDisposable
+@inject ITaskTrackerService Tracker
+@inject CurrentUserService CurrentUsers
+@inject NavigationManager Nav
+
+@if (me is null)
+{
+    <p class="text-muted">Загрузка…</p>
+    return;
+}
+
+@if (Project is null)
+{
+    <PageTitle>Проект не найден</PageTitle>
+    <div class="alert alert-warning">Проект не найден. <a href="projects">Вернуться к списку проектов</a></div>
+    return;
+}
+
+<PageTitle>@Project.Name — Командный трекер задач</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb mb-2">
+        <li class="breadcrumb-item"><a href="projects">Проекты</a></li>
+        <li class="breadcrumb-item active" aria-current="page">@Project.Name</li>
+    </ol>
+</nav>
+
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+    <div>
+        <h1 class="h3 mb-1">@Project.Name</h1>
+        <p class="text-muted mb-2">@Project.Description</p>
+        <div class="d-flex align-items-center gap-2">
+            <div class="avatar-stack d-flex">
+                @foreach (var member in Project.Members)
+                {
+                    <Avatar User="member" Size="32" />
+                }
+            </div>
+            <span class="small text-muted">@Project.Members.Count уч. · владелец: @Project.Owner.Name</span>
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+        <div>
+            <label for="filter" class="form-label small mb-1">Показать</label>
+            <select id="filter" class="form-select form-select-sm" @bind="filter">
+                <option value="all">Все задачи</option>
+                <option value="me">Мои задачи</option>
+                <option value="none">Без исполнителя</option>
+                @foreach (var member in Project.Members)
+                {
+                    <option value="@member.Id">@member.Name</option>
+                }
+            </select>
+        </div>
+
+        @if (Project.CanManage(Me) && AvailableUsers.Any())
+        {
+            <div>
+                <label for="add-member" class="form-label small mb-1">Добавить участника</label>
+                <div class="input-group input-group-sm">
+                    <select id="add-member" class="form-select" @bind="memberToAdd">
+                        <option value="">Выберите…</option>
+                        @foreach (var user in AvailableUsers)
+                        {
+                            <option value="@user.Id">@user.Name</option>
+                        }
+                    </select>
+                    <button class="btn btn-outline-secondary" @onclick="AddMember" disabled="@string.IsNullOrEmpty(memberToAdd)">Добавить</button>
+                </div>
+            </div>
+        }
+
+        @if (CanEdit)
+        {
+            <button class="btn btn-primary" @onclick="() => showNewTask = !showNewTask">
+                @(showNewTask ? "Отмена" : "+ Новая задача")
+            </button>
+        }
+    </div>
+</div>
+
+@if (!CanEdit)
+{
+    <div class="alert alert-info py-2">Вы не участвуете в этом проекте: доска доступна только для просмотра.</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger alert-dismissible">
+        @error
+        <button type="button" class="btn-close" aria-label="Закрыть" @onclick="() => error = null"></button>
+    </div>
+}
+
+@if (showNewTask && CanEdit)
+{
+    <form class="card card-body mb-4" @onsubmit="CreateTask">
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="t-title">Название</label>
+                <input id="t-title" class="form-control" @bind="newTitle" @bind:event="oninput" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="t-prio">Приоритет</label>
+                <select id="t-prio" class="form-select" @bind="newPriority">
+                    @foreach (var p in Enum.GetValues<TaskPriority>())
+                    {
+                        <option value="@p">@p.ToDisplay()</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="t-assignee">Исполнитель</label>
+                <select id="t-assignee" class="form-select" @bind="newAssignee">
+                    <option value="">Не назначен</option>
+                    @foreach (var member in Project.Members)
+                    {
+                        <option value="@member.Id">@member.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="t-deadline">Срок</label>
+                <input id="t-deadline" type="date" class="form-control" @bind="newDeadline" />
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="t-desc">Описание</label>
+                <textarea id="t-desc" class="form-control" rows="2" @bind="newDescription" @bind:event="oninput"></textarea>
+            </div>
+            <div class="col-12">
+                <button type="submit" class="btn btn-success">Создать задачу</button>
+            </div>
+        </div>
+    </form>
+}
+
+<div class="board">
+    @foreach (var status in Enum.GetValues<TaskItemStatus>())
+    {
+        var tasks = FilteredTasks(status).ToList();
+
+        <section class="board-column" aria-label="@status.ToDisplay()">
+            <div class="board-column-header">
+                <span>@status.ToDisplay()</span>
+                <span class="badge rounded-pill text-bg-@status.ToCssClass()">@tasks.Count</span>
+            </div>
+
+            @foreach (var task in tasks)
+            {
+                <div class="card task-card prio-@task.Priority.ToString().ToLower() @(task.IsOverdue ? "overdue" : "") mb-2"
+                     @onclick="() => selectedTaskId = task.Id">
+                    <div class="card-body p-2">
+                        <div class="task-title mb-2">@task.Title</div>
+
+                        <div class="d-flex flex-wrap gap-1 mb-2">
+                            <span class="badge text-bg-@task.Priority.ToCssClass()">@task.Priority.ToDisplay()</span>
+                            @if (task.Deadline is { } deadline)
+                            {
+                                <span class="badge @(task.IsOverdue ? "text-bg-danger" : "text-bg-light border")">
+                                    до @deadline.ToString("dd.MM.yyyy")
+                                </span>
+                            }
+                            @if (task.Comments.Count > 0)
+                            {
+                                <span class="badge text-bg-light border">&#128172; @task.Comments.Count</span>
+                            }
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center">
+                            @if (task.Assignee is { } assignee)
+                            {
+                                <span class="d-flex align-items-center gap-1 small">
+                                    <Avatar User="assignee" Size="24" /> @assignee.Name
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="small text-muted">Не назначен</span>
+                            }
+
+                            @if (CanEdit)
+                            {
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-outline-secondary move-btn" title="Переместить назад"
+                                            disabled="@(task.Status == TaskItemStatus.ToDo)"
+                                            @onclick="() => Move(task, -1)" @onclick:stopPropagation="true">&#9664;</button>
+                                    <button class="btn btn-outline-secondary move-btn" title="Переместить вперёд"
+                                            disabled="@(task.Status == TaskItemStatus.Done)"
+                                            @onclick="() => Move(task, +1)" @onclick:stopPropagation="true">&#9654;</button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (tasks.Count == 0)
+            {
+                <div class="text-center text-muted small py-3">Нет задач</div>
+            }
+        </section>
+    }
+</div>
+
+@if (SelectedTask is not null)
+{
+    <TaskDetails Project="Project" Task="SelectedTask" CurrentUser="Me" OnClose="() => selectedTaskId = null" />
+}
+
+@code {
+    [Parameter] public Guid ProjectId { get; set; }
+
+    /// <summary>Необязательный параметр адреса ?task=... — сразу открыть окно этой задачи (ссылка из «Моих задач»).</summary>
+    [SupplyParameterFromQuery(Name = "task")] public Guid? TaskId { get; set; }
+
+    private User? me;
+    private User Me => me!;
+
+    private Guid? selectedTaskId;
+    private string filter = "all";
+    private string memberToAdd = "";
+    private string? error;
+
+    private bool showNewTask;
+    private string newTitle = "";
+    private string newDescription = "";
+    private TaskPriority newPriority = TaskPriority.Medium;
+    private string newAssignee = "";
+    private DateTime? newDeadline;
+
+    private Project? Project => Tracker.GetProject(ProjectId);
+    private TaskItem? SelectedTask => selectedTaskId is { } id ? Project?.FindTask(id) : null;
+    private bool CanEdit => Project is not null && Project.IsMember(Me);
+    private IEnumerable<User> AvailableUsers => Tracker.Users.Where(u => Project is not null && !Project.IsMember(u));
+
+    protected override async Task OnInitializedAsync()
+    {
+        me = await CurrentUsers.EnsureLoadedAsync();
+        if (me is null)
+        {
+            Nav.NavigateTo("Account/Login", forceLoad: true);
+            return;
+        }
+
+        selectedTaskId = TaskId;
+        Tracker.Changed += OnDataChanged;
+    }
+
+    private void OnDataChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private IEnumerable<TaskItem> FilteredTasks(TaskItemStatus status)
+    {
+        var tasks = Project!.GetTasks(status);
+        return filter switch
+        {
+            "all" => tasks,
+            "me" => tasks.Where(t => t.Assignee?.Id == Me.Id),
+            "none" => tasks.Where(t => t.Assignee is null),
+            _ when Guid.TryParse(filter, out var id) => tasks.Where(t => t.Assignee?.Id == id),
+            _ => tasks
+        };
+    }
+
+    private void Move(TaskItem task, int delta)
+    {
+        var target = (TaskItemStatus)Math.Clamp((int)task.Status + delta, 0, (int)TaskItemStatus.Done);
+        Run(() => Tracker.ChangeStatus(ProjectId, task.Id, target, Me));
+    }
+
+    private void CreateTask()
+    {
+        var assignee = Guid.TryParse(newAssignee, out var assigneeId)
+            ? Project!.Members.FirstOrDefault(m => m.Id == assigneeId)
+            : null;
+
+        Run(() =>
+        {
+            Tracker.CreateTask(ProjectId, newTitle, newDescription, newPriority, Me, assignee, newDeadline);
+            newTitle = newDescription = newAssignee = "";
+            newPriority = TaskPriority.Medium;
+            newDeadline = null;
+            showNewTask = false;
+        });
+    }
+
+    private void AddMember()
+    {
+        var user = Guid.TryParse(memberToAdd, out var id) ? Tracker.Users.FirstOrDefault(u => u.Id == id) : null;
+        if (user is null) return;
+
+        Run(() =>
+        {
+            Tracker.AddMember(ProjectId, user, Me);
+            memberToAdd = "";
+        });
+    }
+
+    /// <summary>Выполняет действие и показывает пользователю сообщение, если нарушено бизнес-правило.</summary>
+    private void Run(Action action)
+    {
+        try
+        {
+            action();
+            error = null;
+        }
+        catch (DomainException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public void Dispose()
+    {
+        Tracker.Changed -= OnDataChanged;
+    }
+}

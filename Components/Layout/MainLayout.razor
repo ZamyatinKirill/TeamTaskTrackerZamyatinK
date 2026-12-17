@@ -1,0 +1,42 @@
+﻿@inherits LayoutComponentBase
+@inject CurrentUserService Me
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <main>
+        <div class="top-row px-4">
+            @if (Me.Current is { } user)
+            {
+                <span class="d-flex align-items-center gap-2">
+                    <Avatar User="user" Size="30" />
+                    <span>@user.Name</span>
+                    <span class="badge text-bg-light border">@user.Role.ToDisplay()</span>
+                </span>
+            }
+            else
+            {
+                <a href="Account/Login">Вход</a>
+            }
+        </div>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+
+<div id="blazor-error-ui">
+    Произошла непредвиденная ошибка.
+    <a href="" class="reload">Перезагрузить</a>
+    <a class="dismiss">🗙</a>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        await Me.EnsureLoadedAsync();
+    }
+}

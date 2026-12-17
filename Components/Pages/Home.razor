@@ -1,0 +1,170 @@
+﻿@page "/"
+@attribute [Authorize]
+@implements IDisposable
+@inject ITaskTrackerService Tracker
+@inject CurrentUserService CurrentUsers
+@inject NavigationManager Nav
+
+<PageTitle>Мои задачи — Командный трекер</PageTitle>
+
+@if (me is null)
+{
+    <p class="text-muted">Загрузка…</p>
+    return;
+}
+
+@{
+    var assigned = Tracker.GetAssignedTasks(me);
+    var myProjects = Tracker.Projects.Where(p => p.IsMember(me)).ToList();
+    var overdue = assigned.Count(a => a.Task.IsOverdue);
+}
+
+<h1 class="h3">Мои задачи</h1>
+<p class="text-muted">Здравствуйте, @me.Name! Здесь собраны задачи, назначенные на вас, по всем проектам.</p>
+
+<div class="row g-3 mb-4">
+    @foreach (var status in Enum.GetValues<TaskItemStatus>())
+    {
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card border-@status.ToCssClass()">
+                <div class="card-body py-2">
+                    <div class="small text-muted">@status.ToDisplay()</div>
+                    <div class="fs-3 fw-semibold">@assigned.Count(a => a.Task.Status == status)</div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@if (overdue > 0)
+{
+    <div class="alert alert-danger py-2">Просрочено задач: <strong>@overdue</strong></div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger alert-dismissible">
+        @error
+        <button type="button" class="btn-close" aria-label="Закрыть" @onclick="() => error = null"></button>
+    </div>
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="show-done" @bind="showDone" />
+        <label class="form-check-label" for="show-done">Показывать завершённые</label>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="small text-muted">Мои проекты:</span>
+        @foreach (var project in myProjects)
+        {
+            <a class="btn btn-outline-primary btn-sm" href="project/@project.Id">@project.Name</a>
+        }
+        @if (myProjects.Count == 0)
+        {
+            <span class="small text-muted">вы пока не участвуете ни в одном проекте</span>
+        }
+    </div>
+</div>
+
+@if (assigned.Count == 0)
+{
+    <div class="card card-body text-center py-5">
+        <p class="mb-2 fs-5">На вас пока не назначено ни одной задачи.</p>
+        <p class="text-muted">Создайте свой проект или откройте существующий — и возьмите задачу в работу.</p>
+        <div><a class="btn btn-primary" href="projects">Перейти к проектам</a></div>
+    </div>
+}
+
+@foreach (var status in Enum.GetValues<TaskItemStatus>())
+{
+    if (status == TaskItemStatus.Done && !showDone)
+        continue;
+
+    var items = assigned.Where(a => a.Task.Status == status).ToList();
+    if (items.Count == 0)
+        continue;
+
+    <h2 class="h5 mt-4 d-flex align-items-center gap-2">
+        @status.ToDisplay() <span class="badge rounded-pill text-bg-@status.ToCssClass()">@items.Count</span>
+    </h2>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle bg-white shadow-sm">
+            <thead>
+                <tr>
+                    <th>Задача</th>
+                    <th>Проект</th>
+                    <th>Приоритет</th>
+                    <th>Срок</th>
+                    <th style="width: 11rem">Статус</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in items)
+                {
+                    <tr>
+                        <td>
+                            <a href="project/@item.Project.Id?task=@item.Task.Id" class="fw-semibold text-decoration-none">@item.Task.Title</a>
+                            @if (item.Task.Comments.Count > 0)
+                            {
+                                <span class="badge text-bg-light border ms-1">&#128172; @item.Task.Comments.Count</span>
+                            }
+                        </td>
+                        <td><a href="project/@item.Project.Id">@item.Project.Name</a></td>
+                        <td><span class="badge text-bg-@item.Task.Priority.ToCssClass()">@item.Task.Priority.ToDisplay()</span></td>
+                        <td class="@(item.Task.IsOverdue ? "text-danger fw-semibold" : "")">
+                            @(item.Task.Deadline?.ToString("dd.MM.yyyy") ?? "—")
+                        </td>
+                        <td>
+                            <select class="form-select form-select-sm" aria-label="Статус задачи @item.Task.Title"
+                                    value="@item.Task.Status" @onchange="e => OnStatusChanged(item, e)">
+                                @foreach (var s in Enum.GetValues<TaskItemStatus>())
+                                {
+                                    <option value="@s">@s.ToDisplay()</option>
+                                }
+                            </select>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private User? me;
+    private bool showDone;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        me = await CurrentUsers.EnsureLoadedAsync();
+        if (me is null)
+        {
+            Nav.NavigateTo("Account/Login", forceLoad: true);
+            return;
+        }
+
+        Tracker.Changed += OnDataChanged;
+    }
+
+    private void OnDataChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnStatusChanged(AssignedTask item, ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<TaskItemStatus>(e.Value?.ToString(), out var status))
+            return;
+
+        try
+        {
+            Tracker.ChangeStatus(item.Project.Id, item.Task.Id, status, me!);
+            error = null;
+        }
+        catch (DomainException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public void Dispose() => Tracker.Changed -= OnDataChanged;
+}

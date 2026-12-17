@@ -1,0 +1,223 @@
+@inject ITaskTrackerService Tracker
+
+<div class="modal-backdrop fade show"></div>
+<div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" @onclick="OnClose">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable" @onclick:stopPropagation="true">
+        <div class="modal-content">
+
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title h5">@Task.Title</h2>
+                    <span class="small text-muted">
+                        Создал(а) @Task.Author.Name · @Task.CreatedAt.ToString("dd.MM.yyyy HH:mm")
+                    </span>
+                </div>
+                <button type="button" class="btn-close" aria-label="Закрыть" @onclick="OnClose"></button>
+            </div>
+
+            <div class="modal-body">
+                @if (error is not null)
+                {
+                    <div class="alert alert-danger py-2">@error</div>
+                }
+
+                <div class="row g-4">
+                    <!-- Левая колонка: описание и комментарии -->
+                    <div class="col-lg-7">
+                        @if (editing)
+                        {
+                            <div class="mb-3">
+                                <label class="form-label" for="e-title">Название</label>
+                                <input id="e-title" class="form-control" @bind="editTitle" @bind:event="oninput" />
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="e-desc">Описание</label>
+                                <textarea id="e-desc" class="form-control" rows="4" @bind="editDescription" @bind:event="oninput"></textarea>
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-6">
+                                    <label class="form-label" for="e-prio">Приоритет</label>
+                                    <select id="e-prio" class="form-select" @bind="editPriority">
+                                        @foreach (var p in Enum.GetValues<TaskPriority>())
+                                        {
+                                            <option value="@p">@p.ToDisplay()</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label" for="e-deadline">Срок</label>
+                                    <input id="e-deadline" type="date" class="form-control" @bind="editDeadline" />
+                                </div>
+                            </div>
+                            <div class="d-flex gap-2 mb-4">
+                                <button class="btn btn-success btn-sm" @onclick="SaveEdit">Сохранить</button>
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => editing = false">Отмена</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <h3 class="h6 text-muted">Описание</h3>
+                            <p class="pre-wrap">@(string.IsNullOrWhiteSpace(Task.Description) ? "Описание не указано." : Task.Description)</p>
+                            @if (CanEdit)
+                            {
+                                <button class="btn btn-outline-secondary btn-sm mb-4" @onclick="StartEdit">Редактировать</button>
+                            }
+                        }
+
+                        <h3 class="h6 text-muted">Комментарии (@Task.Comments.Count)</h3>
+                        <div class="d-flex flex-column gap-2 mb-3">
+                            @foreach (var comment in Task.Comments)
+                            {
+                                <div class="comment">
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <Avatar User="comment.Author" Size="24" />
+                                        <strong class="small">@comment.Author.Name</strong>
+                                        <span class="small text-muted">@comment.CreatedAt.ToString("dd.MM.yyyy HH:mm")</span>
+                                    </div>
+                                    <div class="pre-wrap">@comment.Text</div>
+                                </div>
+                            }
+                            @if (Task.Comments.Count == 0)
+                            {
+                                <span class="text-muted small">Комментариев пока нет.</span>
+                            }
+                        </div>
+
+                        @if (CanEdit)
+                        {
+                            <form @onsubmit="SendComment">
+                                <label class="form-label small" for="new-comment">Новый комментарий</label>
+                                <textarea id="new-comment" class="form-control mb-2" rows="2" @bind="newComment" @bind:event="oninput"
+                                          placeholder="Напишите комментарий для команды…"></textarea>
+                                <button type="submit" class="btn btn-primary btn-sm" disabled="@string.IsNullOrWhiteSpace(newComment)">Отправить</button>
+                            </form>
+                        }
+                    </div>
+
+                    <!-- Правая колонка: статус, исполнитель, история -->
+                    <div class="col-lg-5">
+                        <div class="card card-body mb-3">
+                            <div class="mb-3">
+                                <label class="form-label small text-muted" for="d-status">Статус</label>
+                                <select id="d-status" class="form-select" value="@Task.Status" @onchange="OnStatusChanged" disabled="@(!CanEdit)">
+                                    @foreach (var s in Enum.GetValues<TaskItemStatus>())
+                                    {
+                                        <option value="@s">@s.ToDisplay()</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small text-muted" for="d-assignee">Исполнитель</label>
+                                <select id="d-assignee" class="form-select" value="@(Task.Assignee?.Id.ToString() ?? "")" @onchange="OnAssigneeChanged" disabled="@(!CanEdit)">
+                                    <option value="">Не назначен</option>
+                                    @foreach (var member in Project.Members)
+                                    {
+                                        <option value="@member.Id">@member.Name</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <dl class="row mb-0 small">
+                                <dt class="col-5 text-muted">Приоритет</dt>
+                                <dd class="col-7"><span class="badge text-bg-@Task.Priority.ToCssClass()">@Task.Priority.ToDisplay()</span></dd>
+                                <dt class="col-5 text-muted">Срок</dt>
+                                <dd class="col-7 @(Task.IsOverdue ? "text-danger fw-semibold" : "")">
+                                    @(Task.Deadline?.ToString("dd.MM.yyyy") ?? "не задан")@(Task.IsOverdue ? " (просрочено)" : "")
+                                </dd>
+                            </dl>
+                        </div>
+
+                        <h3 class="h6 text-muted">История статусов</h3>
+                        @foreach (var change in Task.History.Reverse())
+                        {
+                            <div class="history-item">
+                                <span class="badge text-bg-@change.From.ToCssClass()">@change.From.ToDisplay()</span>
+                                &rarr;
+                                <span class="badge text-bg-@change.To.ToCssClass()">@change.To.ToDisplay()</span>
+                                <div class="text-muted">@change.ChangedBy.Name · @change.At.ToString("dd.MM.yyyy HH:mm")</div>
+                            </div>
+                        }
+                        @if (Task.History.Count == 0)
+                        {
+                            <span class="text-muted small">Статус ещё не менялся.</span>
+                        }
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Project Project { get; set; } = default!;
+    [Parameter, EditorRequired] public TaskItem Task { get; set; } = default!;
+    [Parameter, EditorRequired] public User CurrentUser { get; set; } = default!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string? error;
+    private string newComment = "";
+
+    private bool editing;
+    private string editTitle = "";
+    private string editDescription = "";
+    private TaskPriority editPriority;
+    private DateTime? editDeadline;
+
+    private bool CanEdit => Project.IsMember(CurrentUser);
+
+    private void OnStatusChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<TaskItemStatus>(e.Value?.ToString(), out var status))
+            Run(() => Tracker.ChangeStatus(Project.Id, Task.Id, status, CurrentUser));
+    }
+
+    private void OnAssigneeChanged(ChangeEventArgs e)
+    {
+        var assignee = Guid.TryParse(e.Value?.ToString(), out var id)
+            ? Project.Members.FirstOrDefault(m => m.Id == id)
+            : null;
+        Run(() => Tracker.AssignTask(Project.Id, Task.Id, assignee, CurrentUser));
+    }
+
+    private void SendComment()
+    {
+        Run(() =>
+        {
+            Tracker.AddComment(Project.Id, Task.Id, CurrentUser, newComment);
+            newComment = "";
+        });
+    }
+
+    private void StartEdit()
+    {
+        editTitle = Task.Title;
+        editDescription = Task.Description;
+        editPriority = Task.Priority;
+        editDeadline = Task.Deadline;
+        editing = true;
+    }
+
+    private void SaveEdit()
+    {
+        Run(() =>
+        {
+            Tracker.UpdateTask(Project.Id, Task.Id, editTitle, editDescription, editPriority, editDeadline, CurrentUser);
+            editing = false;
+        });
+    }
+
+    private void Run(Action action)
+    {
+        try
+        {
+            action();
+            error = null;
+        }
+        catch (DomainException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}
